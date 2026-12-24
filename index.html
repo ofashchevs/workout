@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Тренировка</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root {
+  --bg: var(--tg-theme-bg-color, #fff);
+  --bg2: var(--tg-theme-secondary-bg-color, #f1f1f4);
+  --tx: var(--tg-theme-text-color, #111);
+  --hint: var(--tg-theme-hint-color, #8a8a8e);
+  --acc: var(--tg-theme-button-color, #2481cc);
+  --acc-tx: var(--tg-theme-button-text-color, #fff);
+  --ok: #34c759;
+  --ss: #ff9f0a;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg2); color: var(--tx);
+  font: 16px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+body { padding: 10px 10px calc(90px + env(safe-area-inset-bottom)); }
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+input { font: inherit; color: inherit; }
+.head { padding: 4px 4px 10px; }
+.head h1 { font-size: 21px; margin: 0 0 2px; }
+.head .sub { color: var(--hint); font-size: 14px; }
+.chips { display: flex; gap: 6px; margin: 10px 0 0; flex-wrap: wrap; }
+.chip { padding: 6px 14px; border-radius: 16px; background: var(--bg); font-weight: 600; }
+.chip.on { background: var(--acc); color: var(--acc-tx); }
+.warn { background: #fff4d6; color: #6b4e00; border-radius: 10px; padding: 8px 10px; margin: 8px 0 0; font-size: 14px; }
+.card { background: var(--bg); border-radius: 14px; padding: 12px; margin: 0 0 10px; }
+.card.ss { border-left: 4px solid var(--ss); }
+.card.cur { box-shadow: 0 0 0 2px var(--acc); }
+.card.skip { opacity: .45; }
+.ttl { display: flex; align-items: flex-start; gap: 8px; }
+.ttl .nm { flex: 1; font-weight: 650; font-size: 17px; }
+.ttl .nm small { display: block; font-weight: 400; color: var(--hint); font-size: 13px; margin-top: 2px; }
+.tag { font-size: 11px; font-weight: 700; color: var(--ss); text-transform: uppercase; letter-spacing: .03em; }
+.menu { color: var(--hint); font-size: 20px; padding: 0 4px; line-height: 1; }
+.meta { color: var(--hint); font-size: 13.5px; margin: 4px 0 6px; }
+.meta b { color: var(--tx); font-weight: 600; }
+.row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-top: 1px solid var(--bg2); }
+.row .i { width: 18px; color: var(--hint); font-size: 14px; text-align: center; }
+.stp { display: flex; align-items: center; background: var(--bg2); border-radius: 10px; }
+.stp button { width: 38px; height: 40px; font-size: 22px; color: var(--acc); }
+.stp input { width: 50px; text-align: center; border: 0; background: none; font-size: 18px; font-weight: 600; padding: 0; }
+.stp.r input { width: 34px; }
+.u { font-size: 12px; color: var(--hint); width: 22px; }
+.chk { margin-left: auto; width: 46px; height: 42px; border-radius: 12px; background: var(--bg2); font-size: 20px; color: var(--hint); }
+.row.done .chk { background: var(--ok); color: #fff; }
+.row.done .stp input { color: var(--ok); }
+.was { color: var(--hint); font-size: 12.5px; padding: 0 0 4px 24px; margin-top: -3px; }
+.was.up { color: var(--ok); }
+.was.down { color: #ff6b5e; }
+.acts { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.btn { padding: 8px 12px; border-radius: 10px; background: var(--bg2); color: var(--acc); font-size: 14.5px; font-weight: 600; }
+.sum { color: var(--hint); font-size: 14px; margin-top: 4px; }
+.sum .okc { color: var(--ok); font-weight: 700; }
+.foot .card > * + * { margin-top: 10px; }
+.line { display: flex; align-items: center; gap: 10px; }
+.line label { flex: 1; }
+.txt { width: 100%; border: 0; background: var(--bg2); border-radius: 10px; padding: 10px; font-size: 16px; }
+.sw { width: 50px; height: 30px; accent-color: var(--acc); }
+.fallback { position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); display: none; }
+.fallback button { width: 100%; padding: 14px; border-radius: 12px; background: var(--acc); color: var(--acc-tx); font-weight: 700; }
+.err { padding: 30px 10px; text-align: center; color: var(--hint); }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div class="fallback" id="fb"><button id="fbbtn">Отправить</button></div>
+<script>
+"use strict";
+const tg = window.Telegram && Telegram.WebApp;
+const $ = (s, el = document) => el.querySelector(s);
+const app = $("#app");
+let P = null;          // план с сервера (ссылка)
+let S = null;          // состояние (черновик)
+let draftKey = "";
+const WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
+
+// ---------------------------------------------------------------- данные
+async function decodeParam(s) {
+  s = s.replace(/-/g, "+").replace(/_/g, "/");
+  while (s.length % 4) s += "=";
+  const bin = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const ds = new DecompressionStream("deflate-raw");
+  const txt = await new Response(new Blob([bin]).stream().pipeThrough(ds)).text();
+  return JSON.parse(txt);
+}
+
+const fmtW = w => w == null || w === "" ? "?" : (w === 0 ? "св" : String(w).replace(".", ","));
+const num = v => { v = String(v).replace(",", ".").trim(); if (v === "") return null; const n = Number(v); return isFinite(n) ? n : null; };
+function fmtSets(ps) {          // [[40,10],[40,9]] → «40 × 10-9»
+  if (!ps || !ps.length) return "—";
+  const ws = ps.map(p => fmtW(p[0])), rs = ps.map(p => p[1] ?? "?");
+  const uw = new Set(ws).size === 1, ur = new Set(rs.map(String)).size === 1;
+  if (uw && ur) return `${ws[0]} ${ps.length}×${rs[0]}`;
+  return `${uw ? ws[0] : ws.join("-")} × ${rs.join("-")}`;
+}
+function ddmm(d) { const x = new Date(d + "T12:00:00"); return `${WD[x.getDay()]} ${d.slice(8, 10)}.${d.slice(5, 7)}`; }
+const round = (v, st) => Math.round(v / st) * st === 0 ? 0 : +(Math.round(v / st) * st).toFixed(2);
+
+function initSets(x) {
+  const n = x.s || 3, out = [];
+  for (let i = 0; i < n; i++) out.push({ w: x.w ?? null, r: x.r ?? null, d: 0, t: 0, ts: 0 });
+  return out;
+}
+function freshDay(k) {
+  return { ex: P.days[k].x.map(x => ({ e: x.e, sets: initSets(x) })) };
+}
+function freshState() {
+  return { v: 1, k: P.k, d: P.d, light: !!P.lt, note: "", days: {} };
+}
+function day() {
+  if (!S.days[S.k]) S.days[S.k] = freshDay(S.k);
+  return S.days[S.k];
+}
+function meta(i) {            // описание упражнения из плана (или добавленного)
+  const ex = day().ex[i];
+  return ex.add ? { n: ex.q, st: 2.5, s: 3, lo: null } : P.days[S.k].x.find(x => x.e === ex.e) || {};
+}
+
+// ---------------------------------------------------------------- черновик
+const CS = tg && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast("6.9") ? tg.CloudStorage : null;
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  S.saved = Date.now();
+  saveTimer = setTimeout(() => {
+    const v = JSON.stringify(S);
+    try { localStorage.setItem(draftKey, v); } catch (e) {}
+    if (CS && v.length < 4000) CS.setItem(draftKey, v, () => {});
+  }, 300);
+  updateMain();
+}
+function loadDraft() {
+  return new Promise(res => {
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(draftKey) || "null"); } catch (e) {}
+    if (!CS) return res(local);
+    let done = false;
+    const t = setTimeout(() => { if (!done) { done = true; res(local); } }, 1500);
+    CS.getItem(draftKey, (err, v) => {
+      if (done) return; done = true; clearTimeout(t);
+      let cloud = null;
+      try { cloud = v ? JSON.parse(v) : null; } catch (e) {}
+      const ts = o => o ? (o.saved || 0) : -1;
+      res(ts(cloud) >= ts(local) ? cloud : local);
+    });
+  });
+}
+function clearDraft() {
+  try { localStorage.removeItem(draftKey); } catch (e) {}
+  if (CS) CS.removeItem(draftKey, () => {});
+}
+
+// ---------------------------------------------------------------- отрисовка
+function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+function esc(s) { return String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])); }
+
+function curIndex() {
+  const ex = day().ex;
+  return ex.findIndex(x => !x.skip && x.sets.some(s => !s.d));
+}
+
+function render() {
+  const k = S.k, D = P.days[k], ex = day().ex;
+  const dt = new Date(S.d + "T12:00:00");
+  app.innerHTML = "";
+  const h = el("div", "head");
+  h.append(el("h1", "", esc(D.t)));
+  h.append(el("div", "sub", `${WD[dt.getDay()]} ${S.d.slice(8, 10)}.${S.d.slice(5, 7)}` +
+    (D.pv ? ` · прошлая ${k} — ${ddmm(D.pv.d)}${D.pv.lt ? " (облегч.)" : ""}` : ` · ${k} ещё не записывал`) +
+    (D.wu ? ` · разминка: ${esc(D.wu)}` : "") + (P.sid && k === P.k ? ` · запись #${P.sid}` : "")));
+  const chips = el("div", "chips");
+  for (const key of Object.keys(P.days)) {
+    const c = el("button", "chip" + (key === k ? " on" : ""), key);
+    c.onclick = () => { if (key !== S.k) { S.k = key; save(); render(); scrollCur(); } };
+    chips.append(c);
+  }
+  h.append(chips);
+  if (P.lt) h.append(el("div", "warn", "🟡 Жёлтый день: на подход меньше, вес не повышать, пара повторов в запасе."));
+  if (P.dl) h.append(el("div", "warn", "Облегчённая неделя: на подход меньше, вес −10%."));
+  app.append(h);
+
+  const cur = curIndex();
+  ex.forEach((x, i) => app.append(card(x, i, i === cur)));
+
+  // добавить упражнение
+  const add = el("div", "card");
+  add.append(el("div", "meta", "Другое упражнение"));
+  const l = el("div", "line");
+  const inp = el("input", "txt"); inp.placeholder = "например: гакк"; inp.enterKeyHint = "done";
+  const b = el("button", "btn", "Добавить");
+  b.onclick = () => {
+    const q = inp.value.trim(); if (!q) return;
+    ex.push({ q, add: 1, sets: [{ w: null, r: null, d: 0, t: 0, ts: 0 }] });
+    save(); render();
+  };
+  l.append(inp, b); add.append(l); app.append(add);
+
+  // низ: облегчённая, заметка, дата
+  const f = el("div", "foot"), fc = el("div", "card");
+  const lt = el("div", "line");
+  lt.append(el("label", "", "Облегчённая тренировка"));
+  const sw = el("input", "sw"); sw.type = "checkbox"; sw.checked = !!S.light;
+  sw.onchange = () => { S.light = sw.checked; save(); };
+  lt.append(sw); fc.append(lt);
+  const nt = el("input", "txt"); nt.placeholder = "Заметка (необязательно)"; nt.value = S.note || "";
+  nt.oninput = () => { S.note = nt.value; save(); };
+  fc.append(nt);
+  const dl = el("div", "line");
+  dl.append(el("label", "", "Дата"));
+  const di = el("input", "txt"); di.type = "date"; di.value = S.d; di.style.width = "auto";
+  di.onchange = () => { if (di.value) { S.d = di.value; save(); render(); } };
+  dl.append(di); fc.append(dl);
+  f.append(fc); app.append(f);
+  updateMain();
+}
+
+function targetText(m) {
+  if (m.tx) return esc(m.tx);
+  if (m.w == null) return "";
+  const w = m.w === 0 ? "свой вес" : fmtW(m.w) + " кг" + (m.ph ? " на руку" : "");
+  return `цель <b>${w} × ${m.r}+</b> · ${m.s} подх.`;
+}
+
+function card(x, i, isCur) {
+  const m = meta(i), ex = day().ex;
+  const prevSS = i > 0 && !ex[i - 1].add && meta(i - 1).ss;
+  const c = el("div", "card" + (m.ss ? " ss" : "") + (isCur ? " cur" : "") + (x.skip ? " skip" : ""));
+  c.dataset.i = i;
+  const t = el("div", "ttl");
+  const nm = el("div", "nm");
+  if (m.ss) nm.append(el("div", "tag", prevSS === m.ss ? "↳ суперсет" : "суперсет"));
+  nm.append(document.createTextNode(x.q && !x.add ? `${m.n} → ${x.q}` : (m.n || x.q)));
+  if (m.alt) nm.append(el("small", "", "или " + esc(m.alt.join(", "))));
+  t.append(nm);
+  const mb = el("button", "menu", "⋯");
+  mb.onclick = () => exMenu(i);
+  t.append(mb);
+  c.append(t);
+
+  if (x.edit) {
+    const l = el("div", "line"); l.style.margin = "6px 0";
+    const inp = el("input", "txt"); inp.placeholder = "чем заменить, как назвал бы в чате"; inp.value = x.q || "";
+    const ok = el("button", "btn", "OK");
+    ok.onclick = () => { x.q = inp.value.trim() || undefined; x.edit = 0; save(); render(); };
+    l.append(inp, ok); c.append(l);
+  }
+  const allDone = x.sets.length && x.sets.every(s => s.d);
+  if (x.skip) { c.append(el("div", "sum", "пропущено")); return c; }
+  const parts = [];
+  const tt = targetText(m); if (tt) parts.push(tt);
+  if (m.p) parts.push("прошлый раз" + (m.pd ? ` (${ddmm(m.pd)})` : "") + ": <b>" + esc(fmtSets(m.p)) + "</b>" +
+    (m.pn ? ` — ${esc(m.pn)}` : ""));
+  else if (m.l) parts.push("прошлый раз: " + esc(m.l));      // старые кнопки (до 20.12)
+  if (m.wu) parts.push("разминка: " + esc(m.wu));
+  if (parts.length) c.append(el("div", "meta", parts.join("<br>")));
+
+  if (allDone && !x.open) {
+    const s = el("div", "sum", `<span class="okc">✓</span> ` + x.sets.map(s => `${fmtW(s.w)}×${s.r}`).join(", ") + " · изменить");
+    s.onclick = () => { x.open = 1; render(); };
+    c.append(s);
+    return c;
+  }
+  x.sets.forEach((s, j) => {
+    c.append(setRow(x, i, s, j, m));
+    const pv = !x.q && m.p && m.p[j];
+    if (pv) {
+      // сравнение с тем же подходом прошлой тренировки: больше веса или повторов — зелёным
+      let cls = "";
+      if (s.d && s.w != null && pv[0] != null && s.r && pv[1]) {
+        const better = s.w > pv[0] || (s.w === pv[0] && s.r > pv[1]);
+        const worse = s.w < pv[0] || (s.w === pv[0] && s.r < pv[1]);
+        cls = better ? " up" : worse ? " down" : "";
+      }
+      c.append(el("div", "was" + cls, `было ${fmtW(pv[0])} × ${pv[1] ?? "?"}`));
+    }
+  });
+  const a = el("div", "acts");
+  const plus = el("button", "btn", "+ подход");
+  plus.onclick = () => {
+    const last = x.sets[x.sets.length - 1] || {};
+    x.sets.push({ w: last.w ?? m.w ?? null, r: last.r ?? m.r ?? null, d: 0, t: 0, ts: 0 });
+    save(); render();
+  };
+  a.append(plus);
+  if (x.sets.some(s => !s.d)) {
+    const all = el("button", "btn", "✓ все");
+    all.onclick = () => { x.sets.forEach(s => { if (!s.d) { s.d = 1; s.ts = Date.now(); } }); haptic("success"); x.open = 0; save(); render(); scrollCur(); };
+    a.append(all);
+  }
+  if (x.sets.length > 1 && !x.sets[x.sets.length - 1].d) {
+    const minus = el("button", "btn", "− подход");
+    minus.onclick = () => { x.sets.pop(); save(); render(); };
+    a.append(minus);
+  }
+  c.append(a);
+  return c;
+}
+
+function stepper(val, onSet, step, cls) {
+  const s = el("div", "stp" + (cls ? " " + cls : ""));
+  const mi = el("button", "", "−"), pl = el("button", "", "+");
+  const inp = el("input"); inp.inputMode = cls === "r" ? "numeric" : "decimal";
+  inp.value = val == null ? "" : String(val).replace(".", ",");
+  inp.placeholder = cls === "r" ? "?" : "кг";
+  inp.onchange = () => onSet(num(inp.value));
+  inp.onfocus = () => inp.select();
+  mi.onclick = () => { const v = num(inp.value) ?? 0; onSet(Math.max(0, round(v - step, step))); };
+  pl.onclick = () => { const v = num(inp.value) ?? 0; onSet(round(v + step, step)); };
+  s.append(mi, inp, pl);
+  return s;
+}
+
+function setRow(x, i, s, j, m) {
+  const r = el("div", "row" + (s.d ? " done" : ""));
+  r.append(el("div", "i", String(j + 1)));
+  const upd = (field, v) => {
+    s[field] = v; s.t = 1;
+    // ещё не отмеченные подходы ниже, которые не трогали, — следом за этим
+    for (let k = j + 1; k < x.sets.length; k++) if (!x.sets[k].d && !x.sets[k].t) x.sets[k][field] = v;
+    save(); render();
+  };
+  r.append(stepper(s.w, v => upd("w", v), m.st || 2.5, "w"));
+  r.append(el("div", "u", m.bw && !s.w ? "св" : "кг"));
+  r.append(stepper(s.r, v => upd("r", v == null ? null : Math.round(v)), 1, "r"));
+  const ck = el("button", "chk", "✓");
+  ck.onclick = () => {
+    if (s.d) { s.d = 0; s.ts = 0; save(); render(); return; }
+    if (!s.r) { say("Сколько повторов?"); return; }
+    s.d = 1; s.ts = Date.now();
+    for (let k = j + 1; k < x.sets.length; k++) if (!x.sets[k].d && !x.sets[k].t) { x.sets[k].w = s.w; x.sets[k].r = s.r; }
+    const fin = x.sets.every(q => q.d);
+    if (fin) x.open = 0;
+    haptic(fin ? "success" : "light");
+    save(); render();
+    if (fin) scrollCur();
+  };
+  r.append(ck);
+  return r;
+}
+
+function exMenu(i) {
+  const x = day().ex[i];
+  const opts = [];
+  if (!x.add) opts.push({ id: "repl", type: "default", text: x.q ? "Другая замена" : "Заменить" });
+  opts.push({ id: "skip", type: x.skip ? "default" : "destructive", text: x.skip ? "Вернуть" : (x.add ? "Удалить" : "Пропустить") });
+  opts.push({ id: "cancel", type: "cancel" });
+  const act = id => {
+    if (id === "repl") { x.edit = 1; render(); const f = document.querySelector(`.card[data-i="${i}"] .txt`); if (f) f.focus(); }
+    else if (id === "skip") {
+      if (x.add) day().ex.splice(i, 1); else x.skip = x.skip ? 0 : 1;
+      save(); render();
+    }
+  };
+  if (tg && tg.showPopup && tg.isVersionAtLeast("6.2")) tg.showPopup({ message: meta(i).n || x.q, buttons: opts }, act);
+  else act(x.skip || x.add ? "skip" : "repl");
+}
+
+function scrollCur() {
+  const i = curIndex();
+  if (i < 0) return;
+  const c = document.querySelector(`.card[data-i="${i}"]`);
+  if (c) setTimeout(() => c.scrollIntoView({ behavior: "smooth", block: "center" }), 60);
+}
+
+function say(msg) {
+  if (tg && tg.showAlert && tg.isVersionAtLeast("6.2") && tg.platform !== "unknown") tg.showAlert(msg); else alert(msg);
+}
+
+function haptic(kind) {
+  try {
+    if (!tg || !tg.HapticFeedback) return;
+    if (kind === "light") tg.HapticFeedback.impactOccurred("light");
+    else tg.HapticFeedback.notificationOccurred(kind);
+  } catch (e) {}
+}
+
+// ---------------------------------------------------------------- отправка
+function doneCount() { return day().ex.reduce((n, x) => n + (x.skip ? 0 : x.sets.filter(s => s.d).length), 0); }
+
+function submission() {
+  const ex = day().ex, out = [], stamps = [];
+  for (const x of ex) {
+    if (x.skip) continue;
+    const sets = x.sets.filter(s => s.d && s.r);
+    if (!sets.length) continue;
+    sets.forEach(s => s.ts && stamps.push(s.ts));
+    const o = { s: sets.map(s => [s.w, s.r]) };
+    if (x.q) o.q = x.q; else o.e = x.e;    // добавленное или замена — по названию
+    out.push(o);
+  }
+  const p = { v: 1, d: S.d, k: S.k, lt: S.light ? 1 : 0, x: out };
+  if (P.sid && S.k === P.k && S.d === P.d) p.sid = P.sid;
+  if ((S.note || "").trim()) p.n = S.note.trim();
+  return p;
+}
+
+function send() {
+  if (!doneCount()) return;
+  const data = JSON.stringify(submission());
+  if (!tg || !tg.sendData || tg.platform === "unknown") { say("Открой с кнопки «🏋️ Тренировка» внизу чата с ботом"); return; }
+  clearDraft();
+  try { localStorage.setItem(draftKey + ":sent", data); } catch (e) {}
+  tg.sendData(data);           // Mini App закроется, бот ответит итогом
+}
+
+function updateMain() {
+  const n = S ? doneCount() : 0;
+  const txt = n ? `Готово — отправить · ${n} подх.` : "Отметь подходы ✓";
+  if (tg && tg.MainButton && tg.isVersionAtLeast("6.0") && tg.platform !== "unknown") {
+    tg.MainButton.setText(txt);
+    n ? tg.MainButton.enable() : tg.MainButton.disable();
+    tg.MainButton.show();
+    if (tg.enableClosingConfirmation && tg.disableClosingConfirmation) n ? tg.enableClosingConfirmation() : tg.disableClosingConfirmation();
+  } else {
+    $("#fb").style.display = "block";
+    $("#fbbtn").textContent = txt;
+  }
+}
+
+// ---------------------------------------------------------------- старт
+async function main() {
+  if (tg) {
+    tg.ready(); tg.expand();
+    if (tg.disableVerticalSwipes) try { tg.disableVerticalSwipes(); } catch (e) {}
+    if (tg.MainButton) tg.MainButton.onClick(send);
+  }
+  $("#fbbtn").onclick = send;
+  const p = new URLSearchParams(location.search).get("p");
+  if (!p) { app.innerHTML = '<div class="err">Нет плана. Открой с кнопки «🏋️ Тренировка» в боте (/train).</div>'; return; }
+  try { P = await decodeParam(p); }
+  catch (e) { app.innerHTML = `<div class="err">Не смог прочитать план: ${esc(e.message)}</div>`; return; }
+  draftKey = `tr_${P.d}_${P.sid || 0}`;
+  const d = await loadDraft();
+  S = d && d.v === 1 && d.d ? d : freshState();
+  if (!P.days[S.k]) S.k = P.k;
+  render();
+  scrollCur();
+}
+window.addEventListener("load", main);
+</script>
+</body>
+</html>
